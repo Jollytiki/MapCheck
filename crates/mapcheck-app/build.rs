@@ -85,4 +85,16 @@ fn main() {
 
     // pkg/ appearing or disappearing changes what gets embedded.
     println!("cargo:rerun-if-changed={}", root.join("pkg").display());
+
+    // The icon and version details Windows shows for the .exe.
+    #[cfg(windows)]
+    {
+        println!("cargo:rerun-if-changed=icons/mapcheck.ico");
+        winresource::WindowsResource::new()
+            .set_icon("icons/mapcheck.ico")
+            .set("ProductName", "MapCheck")
+            .set("FileDescription", "MapCheck")
+            .compile()
+            .expect("embed Windows icon");
+    }
 }

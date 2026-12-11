@@ -97,9 +97,6 @@ cat > "$CONTENTS/Info.plist" <<PLIST
     <key>CFBundleInfoDictionaryVersion</key> <string>6.0</string>
     <key>LSMinimumSystemVersion</key>        <string>11.0</string>
     <key>NSHighResolutionCapable</key>       <true/>
-    <!-- The browser is the interface, so the bundle itself stays out of the
-         Dock. It exits on its own once the last tab closes. -->
-    <key>LSUIElement</key>                   <true/>
 </dict>
 </plist>
 PLIST

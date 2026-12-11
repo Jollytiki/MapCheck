@@ -1,6 +1,6 @@
 [package]
 name = "mapcheck-app"
-description = "MapCheck as a single self-contained executable"
+description = "MapCheck as a single self-contained desktop program"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,3 +11,14 @@ path = "src/main.rs"
 
 [dependencies]
 tiny_http = "0.12"
+tao = "0.38"
+wry = "0.58"
+rfd = "0.18"
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+muda = "0.22"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"

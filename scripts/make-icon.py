@@ -6,7 +6,11 @@ cyan-to-emerald gradient the app's own logo uses, with a rose dot marking the
 point of beginning. Written with the standard library only so the build needs
 no image dependencies.
 
-Usage: python3 scripts/make-icon.py [output.icns]
+Usage: python3 scripts/make-icon.py [output.icns]     (macOS only)
+       python3 scripts/make-icon.py --portable DIR    (any platform)
+
+--portable writes mapcheck.png (Linux) and mapcheck.ico (Windows). Those are
+committed in crates/mapcheck-app/icons.
 """
 
 import struct
@@ -62,7 +66,7 @@ def rounded_rect_rows(size: int, radius: float):
         yield y, inset, size - inset
 
 
-def draw() -> bytearray:
+def draw(MASTER: int = MASTER) -> bytearray:
     """Render the icon at MASTER*SS, then box-filter down to MASTER."""
     big = MASTER * SS
     buf = bytearray(big * big * 4)
@@ -130,7 +134,32 @@ def draw() -> bytearray:
     return out
 
 
+def write_portable(folder: Path) -> None:
+    """The Linux PNG, and a Windows .ico holding several sizes of PNG."""
+    folder.mkdir(parents=True, exist_ok=True)
+    images = []
+    for size in (16, 32, 48, 256):
+        png = folder / "mapcheck.png"
+        write_png(png, size, draw(size))
+        images.append((size, png.read_bytes()))
+
+    entries, data = b"", b""
+    offset = 6 + 16 * len(images)
+    for size, png in images:
+        edge = size % 256  # the format writes 256 as 0
+        entries += struct.pack(
+            "<BBBBHHII", edge, edge, 0, 0, 1, 32, len(png), offset + len(data)
+        )
+        data += png
+    header = struct.pack("<HHH", 0, 1, len(images))
+    (folder / "mapcheck.ico").write_bytes(header + entries + data)
+
+
 def main() -> int:
+    if sys.argv[1:2] == ["--portable"]:
+        write_portable(Path(sys.argv[2]))
+        return 0
+
     target = Path(sys.argv[1] if len(sys.argv) > 1 else "AppIcon.icns")
 
     print("Drawing the icon...")

@@ -1,9 +1,14 @@
-//! MapCheck as a single self-contained executable.
+//! MapCheck as a single self-contained program.
 //!
-//! The whole web app — HTML, CSS, JavaScript and the Rust/WASM calculation
-//! core — is embedded in this binary. Running it serves those files on a
-//! loopback port and opens a browser, so there is nothing to install and
-//! nothing to keep alongside the executable.
+//! The whole app — HTML, CSS, JavaScript and the Rust/WASM calculation core —
+//! is embedded in this binary. Running it opens MapCheck in a window of its
+//! own (see `window.rs`); closing the window quits.
+//!
+//! With `--browser` it instead serves the app on a loopback port and opens a
+//! browser. That is also what happens if no window can be opened.
+
+// Without this, Windows opens a black console window alongside the app.
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
 use std::io::Cursor;
 use std::net::{Ipv4Addr, SocketAddrV4, TcpListener};
@@ -18,6 +23,8 @@ use tiny_http::{Header, Request, Response, Server, StatusCode};
 mod assets {
     include!(concat!(env!("OUT_DIR"), "/assets.rs"));
 }
+
+mod window;
 
 use assets::{Asset, ASSETS, EMBEDDED_WASM};
 
@@ -47,20 +54,24 @@ const HEARTBEAT_SCRIPT: &str = r#"<script>
 struct Options {
     port: Option<u16>,
     open_browser: bool,
-    /// Exit once the browser stops checking in. On by default inside an app
-    /// bundle, off by default at a terminal where Ctrl+C is the natural way out.
+    /// Open a window of our own rather than using a browser.
+    window: bool,
+    /// Exit once the browser stops checking in. On by default where there is no
+    /// terminal to press Ctrl+C in.
     quit_when_idle: bool,
 }
 
-/// Whether this executable is running from inside a macOS `.app` bundle.
-fn in_app_bundle() -> bool {
-    std::env::current_exe()
-        .map(|path| path.to_string_lossy().contains(".app/Contents/MacOS/"))
-        .unwrap_or(false)
+/// Whether this was started without a terminal: from a macOS `.app` bundle, or
+/// on Windows, where the executable never has a console.
+fn no_terminal() -> bool {
+    cfg!(windows)
+        || std::env::current_exe()
+            .map(|path| path.to_string_lossy().contains(".app/Contents/MacOS/"))
+            .unwrap_or(false)
 }
 
 fn main() {
-    let options = match parse_args() {
+    let mut options = match parse_args() {
         Ok(Some(options)) => options,
         Ok(None) => return, // --help / --version
         Err(message) => {
@@ -69,6 +80,13 @@ fn main() {
             std::process::exit(2);
         }
     };
+
+    if options.window {
+        // Only returns if the window could not be opened.
+        let problem = window::run();
+        eprintln!("mapcheck: no window ({problem}); using the browser instead.");
+        options.quit_when_idle = true;
+    }
 
     let listener = match bind(options.port) {
         Ok(listener) => listener,
@@ -135,7 +153,8 @@ fn parse_args() -> Result<Option<Options>, String> {
     let mut options = Options {
         port: None,
         open_browser: true,
-        quit_when_idle: in_app_bundle(),
+        window: true,
+        quit_when_idle: no_terminal(),
     };
     let mut args = std::env::args().skip(1);
 
@@ -149,11 +168,16 @@ fn parse_args() -> Result<Option<Options>, String> {
                 println!("mapcheck {}", env!("CARGO_PKG_VERSION"));
                 return Ok(None);
             }
-            "--no-browser" => options.open_browser = false,
+            "--browser" => options.window = false,
+            "--no-browser" => {
+                options.window = false;
+                options.open_browser = false;
+            }
             "--quit-when-idle" => options.quit_when_idle = true,
             "--stay-running" => options.quit_when_idle = false,
             "-p" | "--port" => {
                 let value = args.next().ok_or("--port needs a number")?;
+                options.window = false;
                 options.port = Some(value.parse().map_err(|_| format!("bad port: {value}"))?);
             }
             other => return Err(format!("unknown option: {other}")),
@@ -170,17 +194,20 @@ fn print_help() {
 USAGE:
     mapcheck [OPTIONS]
 
-Serves the app on a local port and opens it in your browser.
+Opens MapCheck in its own window. Close the window to quit.
 
 OPTIONS:
+        --browser         Use your web browser instead of a window
+    -h, --help            Print this help
+    -V, --version         Print the version
+
+BROWSER OPTIONS (each implies --browser, except the last two):
     -p, --port <PORT>     Port to listen on [default: {DEFAULT_PORT}, or any
                           free port if that one is taken]
         --no-browser      Start the server without opening a browser
         --quit-when-idle  Exit once the browser stops checking in. The default
-                          inside a .app bundle; off at a terminal
-        --stay-running    Keep running even with no browser attached
-    -h, --help            Print this help
-    -V, --version         Print the version"
+                          without a terminal; off at one
+        --stay-running    Keep running even with no browser attached"
     );
 }
 

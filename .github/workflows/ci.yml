@@ -32,6 +32,12 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      # The window is drawn by the system's web view.
+      - name: Install the web view libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev
+
       - name: Formatting
         run: cargo fmt --all --check
 
@@ -95,8 +101,26 @@ jobs:
       - name: Build the WebAssembly core
         run: ./scripts/build-wasm.sh
 
+      # The window is drawn by the system's web view.
+      - name: Install the web view libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev xvfb
+
       - name: Build the standalone executable
         run: cargo build --locked -p mapcheck-app --release
+
+      # Still running after ten seconds, without having fallen back to the
+      # browser, means the window opened.
+      - name: Check the window opens
+        run: |
+          status=0
+          timeout 10 xvfb-run -a ./target/release/mapcheck > window.log 2>&1 || status=$?
+          cat window.log
+          if [ "$status" != 124 ] || grep -q "running at" window.log; then
+            echo "::error::MapCheck did not open its window (exit $status)"
+            exit 1
+          fi
 
       # A binary that starts, serves the page and exits cleanly is a much
       # better signal than one that merely compiles.
@@ -153,9 +177,8 @@ jobs:
       - name: Build the executable
         run: cargo build --locked -p mapcheck-app --release
 
-      # The only platform-specific code in the binary is how it opens a
-      # browser, so what needs proving is that it builds, listens, and serves
-      # the embedded app on Windows too.
+      # A runner cannot show the window usefully, so this checks browser mode,
+      # which embeds and serves the same app.
       - name: Smoke test the executable
         run: |
           ./target/release/mapcheck.exe --no-browser --stay-running --port 8731 &
@@ -179,6 +202,13 @@ jobs:
           fi
 
           echo "Windows executable serves the app with the wasm embedded."
+
+      # So a change can be tried before it is released.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: MapCheck-windows
+          path: target/release/mapcheck.exe
+          if-no-files-found: error
 
   bundle:
     name: macOS app bundle
@@ -209,8 +239,6 @@ jobs:
           test -f dist/MapCheck.app/Contents/Resources/AppIcon.icns
           test -x dist/MapCheck.app/Contents/MacOS/mapcheck
 
-      # The bundle quits itself when no browser checks in, so a run that exits
-      # on its own is the behaviour working, not a failure.
       - name: Check the bundled binary serves the app
         run: |
           ./dist/MapCheck.app/Contents/MacOS/mapcheck \
@@ -225,3 +253,13 @@ jobs:
 
           curl -fsS -o /dev/null http://127.0.0.1:8731/pkg/mapcheck_wasm_bg.wasm
           echo "Bundled binary serves the app."
+
+      # ditto preserves the bundle's signature and symlinks.
+      - name: Package
+        run: ditto -c -k --keepParent dist/MapCheck.app MapCheck-macOS.zip
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: MapCheck-macOS
+          path: MapCheck-macOS.zip
+          if-no-files-found: error

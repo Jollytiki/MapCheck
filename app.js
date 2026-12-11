@@ -1,5 +1,13 @@
 // Map Checker App Logic
 
+// Which desktop program this is running inside ("linux", "macos" or "windows"),
+// or null in an ordinary browser.
+const desktop = window.MAPCHECK_DESKTOP || null;
+
+function sendToDesktop(message) {
+    window.ipc.postMessage(JSON.stringify(message));
+}
+
 // --- App State ---
 let platName = "New Plat";
 let lotDesignation = "Lot 4";
@@ -112,6 +120,28 @@ function escapeHTML(str) {
 }
 
 // --- Toast Notification ---
+// Built-in confirm() boxes do not appear in the desktop window on macOS, so the
+// app asks with its own dialog. Resolves true only if the user agreed.
+function askConfirm(message, okLabel) {
+    return showDialog(message, okLabel, true);
+}
+
+function showDialog(message, okLabel = "OK", canCancel = false) {
+    const dialog = document.getElementById("messageDialog");
+    const ok = document.getElementById("btnDialogOk");
+    const cancel = document.getElementById("btnDialogCancel");
+    document.getElementById("dialogMessage").textContent = message;
+    ok.textContent = okLabel;
+    cancel.style.display = canCancel ? "" : "none";
+    dialog.returnValue = "";
+    return new Promise(resolve => {
+        dialog.addEventListener("close", () => resolve(dialog.returnValue === "ok"), { once: true });
+        dialog.showModal();
+        // Enter should not be able to destroy work by accident.
+        (canCancel ? cancel : ok).focus();
+    });
+}
+
 function showToast(message, type = "success") {
     const toast = document.createElement("div");
     toast.className = `toast ${type}`;
@@ -1154,12 +1184,12 @@ function saveToLibrary() {
     showToast(existingIndex > -1 ? `Updated plat: "${name}"` : `Saved new plat: "${name}"`);
 }
 
-function loadLibraryItem(id) {
+async function loadLibraryItem(id) {
     const item = library.find(l => l.id === id);
     if (!item) return;
     
     if (courses.length > 0) {
-        if (!confirm(`Are you sure you want to load "${item.name}"? Your current traverse will be overwritten.`)) {
+        if (!await askConfirm(`Are you sure you want to load "${item.name}"? Your current traverse will be overwritten.`, "Load")) {
             return;
         }
     }
@@ -1182,12 +1212,12 @@ function loadLibraryItem(id) {
     showToast(`Loaded plat: "${item.name}"`);
 }
 
-function deleteLibraryItem(id, event) {
+async function deleteLibraryItem(id, event) {
     event.stopPropagation(); // Stop trigger load
     const item = library.find(l => l.id === id);
     if (!item) return;
     
-    if (confirm(`Are you sure you want to delete "${item.name}" from your library?`)) {
+    if (await askConfirm(`Are you sure you want to delete "${item.name}" from your library?`, "Delete")) {
         const previousLibrary = library;
         library = library.filter(l => l.id !== id);
         if (!persistLibrary()) {
@@ -2184,9 +2214,9 @@ function initEvents() {
     });
 
     // Clear plat
-    btnClearPlat.addEventListener("click", () => {
+    btnClearPlat.addEventListener("click", async () => {
         if (courses.length === 0) return;
-        if (confirm("Are you sure you want to clear the entire plat?")) {
+        if (await askConfirm("Are you sure you want to clear the entire plat?", "Clear All")) {
             courses = [];
             startNorthingInput.value = "";
             startEastingInput.value = "";
@@ -2389,7 +2419,12 @@ function initEvents() {
             showToast("No traverse data to print", "error");
             return;
         }
-        window.print();
+        if (desktop === "macos") {
+            // The macOS web view has no window.print() of its own.
+            sendToDesktop({ cmd: "print" });
+        } else {
+            window.print();
+        }
     });
 
     // Compute Area Button
@@ -2424,11 +2459,17 @@ function initEvents() {
         
         try {
             const outText = generateMapFile(platName, courses);
+            const fileName = `${platName.trim().replace(/[^a-z0-9]/gi, '_') || 'plat'}.MAP`;
+            if (desktop) {
+                // The program shows a Save dialog, then calls mapcheckSaved().
+                sendToDesktop({ cmd: "save", name: fileName, text: outText });
+                return;
+            }
             const blob = new Blob([outText], { type: 'text/plain;charset=utf-8' });
             const url = URL.createObjectURL(blob);
             const link = document.createElement("a");
             link.href = url;
-            link.download = `${platName.trim().replace(/[^a-z0-9]/gi, '_') || 'plat'}.MAP`;
+            link.download = fileName;
             link.click();
             URL.revokeObjectURL(url);
             showToast("Exported .MAP file successfully");
@@ -2438,6 +2479,12 @@ function initEvents() {
         }
     }
     
+    // The desktop program reports how a save went.
+    window.mapcheckSaved = (path, error) => {
+        if (error) showToast(`Could not save the file: ${error}`, "error");
+        else showToast(`Saved to ${path}`);
+    };
+
     // Export .MAP
     btnExportMap.addEventListener("click", exportPlatFile);
     
@@ -2447,12 +2494,12 @@ function initEvents() {
     }
     
     // Import .MAP
-    btnImportMap.addEventListener("change", (e) => {
+    btnImportMap.addEventListener("change", async (e) => {
         const file = e.target.files[0];
         if (!file) return;
         
         if (courses.length > 0) {
-            if (!confirm(`Are you sure you want to import "${file.name}"? Your current traverse will be overwritten.`)) {
+            if (!await askConfirm(`Are you sure you want to import "${file.name}"? Your current traverse will be overwritten.`, "Import")) {
                 e.target.value = "";
                 return;
             }
@@ -2487,17 +2534,13 @@ function initEvents() {
                     showToast(`Successfully imported: "${platName}"`);
                 }
 
-                // All warnings go to the console; the screen gets at most two
-                // toasts, and just a count when invalid courses already got one.
+                // One warning fits in a toast; more are listed in a dialog.
                 const warnings = parsed.warnings || [];
                 warnings.forEach(msg => console.warn(msg));
-                if (warnings.length > 0 && parsed.errorCount > 0) {
-                    showToast(`Also ${warnings.length} curve value(s) that do not agree and were ignored. Details in the browser console.`, "warning");
-                } else if (warnings.length === 1) {
+                if (warnings.length === 1 && parsed.errorCount === 0) {
                     showToast(warnings[0], "warning");
-                } else if (warnings.length > 1) {
-                    showToast(warnings[0], "warning");
-                    showToast(`...and ${warnings.length - 1} more curve value(s) that do not agree. Details in the browser console.`, "warning");
+                } else if (warnings.length > 0) {
+                    showDialog(`Please check these curves:\n\n${warnings.join("\n\n")}`);
                 }
             } catch (err) {
                 console.error(err);

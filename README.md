@@ -1,9 +1,9 @@
 # MapCheck
 
 Boundary closure and traverse plotting for land surveys. Type in a deed's
-courses and MapCheck plots the figure and tells you whether it closes. It is a
-small app that runs on your own computer and opens in your browser — no
-account, no upload, nothing leaves your machine.
+courses and MapCheck plots the figure and tells you whether it closes. It is an
+ordinary program with its own window — no account, no internet needed, nothing
+leaves your machine.
 
 It also reads and writes the `.MAP` files of its 1992 ancestor, so plats
 drawn up in the original QuickBASIC program still open here.
@@ -17,26 +17,30 @@ program, kept as the reference for the file format and the survey math.
 
 ## Download
 
-Grab a build for your platform from the
-[latest release](https://github.com/Jollytiki/MapCheck/releases/latest) —
-no Rust, no Node, nothing to install:
+Click the one for your computer:
 
-| Platform | Get |
-|---|---|
-| macOS | `MapCheck-macOS-universal.zip` — unzip, drag to Applications |
-| Linux | `mapcheck-linux-x86_64.tar.gz` — extract, run `./mapcheck` |
-| Windows | `mapcheck-windows-x86_64.zip` — extract, run `mapcheck.exe` |
+| Your computer | Download | Then |
+|---|---|---|
+| **Windows** | [MapCheck-windows.exe](https://github.com/Jollytiki/MapCheck/releases/latest/download/MapCheck-windows.exe) | Double-click it |
+| **Mac** | [MapCheck-macOS-universal.zip](https://github.com/Jollytiki/MapCheck/releases/latest/download/MapCheck-macOS-universal.zip) | Double-click to unzip, drag MapCheck to Applications, open it |
+| **Linux** (Ubuntu, Debian, Mint) | [MapCheck-linux.deb](https://github.com/Jollytiki/MapCheck/releases/latest/download/MapCheck-linux.deb) | Double-click, choose *Install*, open MapCheck from your apps |
 
-Running it opens MapCheck in your browser. Closing the browser tab quits the
-app on macOS; on Linux and Windows, stop it with Ctrl+C.
+MapCheck opens in its own window. Close the window to quit.
 
-**First run.** The macOS app is signed and notarised (checked by Apple),
-so it opens with a double-click. The Windows and Linux builds are not signed with a paid
-certificate, so your system may warn you the first time:
+**On Windows**, the first time, you may see "Windows protected your PC",
+because the program is not signed with a paid certificate. Choose *More info*,
+then *Run anyway*.
 
-- **Windows** — SmartScreen may show "Windows protected your PC". Choose
-  *More info*, then *Run anyway*.
-- **Linux** — if it won't start, make it executable: `chmod +x mapcheck`.
+On other kinds of Linux, get `mapcheck-linux-x86_64.tar.gz` from the
+[latest release](https://github.com/Jollytiki/MapCheck/releases/latest). It
+needs WebKitGTK 4.1.
+
+### Upgrading from 0.1.3 or earlier
+
+Older versions ran in your web browser, which is where your Library was kept.
+Files you saved as `.MAP` are unaffected, but Library plats need moving once:
+run `mapcheck --browser`, load each plat from the Library and choose *Export
+.MAP*, then import those files into the new window.
 
 The source is all in this repository if you would rather build it yourself.
 
@@ -61,16 +65,16 @@ As a plain executable, which is all the macOS bundle wraps:
 
 ```sh
 ./scripts/build-app.sh      # builds target/release/mapcheck
-./target/release/mapcheck   # serves locally and opens your browser
+./target/release/mapcheck   # opens the MapCheck window
 ```
 
-```
-    -p, --port <PORT>    Port to listen on [default: 8731, or any free port]
-        --no-browser     Start without opening a browser
-```
+On Linux that needs `libwebkit2gtk-4.1-dev` and `libgtk-3-dev` installed, and
+`./scripts/build-deb.sh` wraps the result in an installer.
 
-As a macOS app — double-click it, the app opens in your browser, and closing
-the last tab quits it:
+`mapcheck --browser` uses your web browser instead of a window; `mapcheck
+--help` lists the options that go with it.
+
+As a macOS app:
 
 ```sh
 ./scripts/build-bundle.sh          # builds dist/MapCheck.app
@@ -149,32 +153,25 @@ produce the same numbers — that is what `tests/parity.rs` is for.
 ## The standalone executable
 
 `crates/mapcheck-app` embeds `index.html`, `style.css`, `app.js`,
-`wasm-bridge.js` and the compiled wasm into a single binary (~800 KB), serves
-them on a loopback port, and opens a browser. It binds to `127.0.0.1` only.
+`wasm-bridge.js` and the compiled wasm into a single binary and shows them in a
+window, using the web view that comes with the operating system (WebView2 on
+Windows, WebKit on macOS, WebKitGTK on Linux). There is no server involved.
 
 ```sh
 ./scripts/build-app.sh
 ```
 
 That builds the wasm first if `./pkg` is missing. Building without the wasm
-also works — the binary is smaller, says so on startup, and runs on the
-JavaScript fallback.
+also works, and runs on the JavaScript fallback.
 
-## The macOS app bundle
+If no window can be opened, or with `--browser`, it serves the app on
+`127.0.0.1` and opens a browser instead. Where there is no terminal to press
+Ctrl+C in, it then exits about fifteen seconds after the last tab closes;
+`--quit-when-idle` and `--stay-running` override that.
 
-`scripts/build-bundle.sh` wraps the same binary in `dist/MapCheck.app`, with
-an icon drawn by `scripts/make-icon.py` (standard library only — no image
-dependencies).
-
-The bundle sets `LSUIElement`, so there is no Dock icon and no Terminal
-window: the browser is the whole interface. That leaves the question of how to
-quit it, which the binary answers itself. In bundle mode it injects a small
-heartbeat script into the page and exits about fifteen seconds after the last
-tab stops checking in. Closing the tab closes the app.
-
-That behaviour is tied to the bundle, not forced on everyone — at a terminal
-it stays running and Ctrl+C is the way out. `--quit-when-idle` and
-`--stay-running` override the default either way.
+Icons come from `scripts/make-icon.py` (standard library only).
+`scripts/build-bundle.sh` makes the macOS app and `scripts/build-deb.sh` the
+Linux installer.
 
 ### Signing
 
